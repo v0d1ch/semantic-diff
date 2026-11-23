@@ -15,6 +15,7 @@ mod ui;
 use anyhow::{Context, Result};
 use app::{App, Command, Message};
 use clap::Parser;
+use crossterm::SynchronizedUpdate;
 use review::ReviewSource;
 use tokio::sync::mpsc;
 
@@ -170,31 +171,48 @@ async fn main() -> Result<()> {
     // 8. Init terminal and enter main loop
     let mut terminal = ratatui::init();
 
-    let mut had_images_last_frame = false;
+    let mut previous_images = Vec::new();
+    let mut previous_size = terminal.size()?;
 
     loop {
-        let mut pending_images = Vec::new();
-        terminal.draw(|f| {
-            app.ui_state.viewport_height = f.area().height.saturating_sub(1);
-            pending_images = app.view(f);
-        })?;
-
-        let has_images = !pending_images.is_empty();
-
-        if let preview::mermaid::ImageSupport::Supported(protocol) = &app.image_support {
-            if has_images {
-                ui::preview_view::flush_images(&pending_images, *protocol);
-            } else if had_images_last_frame {
-                // Switched away from preview or to a non-image file — clear stale images
-                // and immediately redraw so the screen doesn't flash blank.
-                ui::preview_view::clear_stale_images(*protocol, &mut terminal);
-                terminal.draw(|f| {
-                    app.ui_state.viewport_height = f.area().height.saturating_sub(1);
-                    app.view(f);
-                })?;
+        let size = terminal.size()?;
+        // Keep text and graphics changes in one visible update. In particular,
+        // don't show the intermediate frame with the old graphics deleted.
+        std::io::stdout().sync_update(|_| -> std::io::Result<()> {
+            // iTerm2 images need their occupied cells repainted. Kitty graphics
+            // are independent of text and can stay in place when unchanged.
+            if !previous_images.is_empty()
+                && app.image_support
+                    == preview::mermaid::ImageSupport::Supported(
+                        preview::mermaid::ImageProtocol::Iterm2,
+                    )
+            {
+                ui::preview_view::clear_stale_images(
+                    preview::mermaid::ImageProtocol::Iterm2,
+                    &mut terminal,
+                );
             }
-        }
-        had_images_last_frame = has_images;
+
+            let mut pending_images = Vec::new();
+            terminal.draw(|f| {
+                app.ui_state.viewport_height = f.area().height.saturating_sub(1);
+                pending_images = app.view(f);
+            })?;
+
+            if let preview::mermaid::ImageSupport::Supported(protocol) = &app.image_support {
+                let changed = pending_images != previous_images || size != previous_size;
+                if *protocol == preview::mermaid::ImageProtocol::Kitty && changed {
+                    ui::preview_view::clear_stale_images(*protocol, &mut terminal);
+                }
+                if *protocol == preview::mermaid::ImageProtocol::Iterm2 || changed {
+                    ui::preview_view::flush_images(&pending_images, *protocol);
+                }
+            }
+
+            previous_images = pending_images;
+            previous_size = size;
+            Ok(())
+        })??;
 
         if let Some(msg) = rx.recv().await {
             if let Some(cmd) = app.update(msg) {

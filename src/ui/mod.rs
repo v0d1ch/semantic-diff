@@ -43,7 +43,7 @@ pub fn draw(app: &App, frame: &mut Frame) -> Vec<preview_view::PendingImage> {
 
     // Render diff view, preview, or review+diff in right panel
     if app.active_review_group.is_some() {
-        review_view::render_review_with_diff(app, frame, content_area);
+        pending_images = review_view::render_review_with_diff(app, frame, content_area);
     } else if app.preview_mode && preview_view::is_current_file_markdown(app) {
         pending_images = preview_view::render_preview(app, frame, content_area);
     } else {

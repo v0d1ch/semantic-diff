@@ -17,18 +17,24 @@ use std::io::Write;
 
 /// Info about where an image should be rendered (collected during layout,
 /// written to stdout after ratatui flushes).
+#[derive(Debug, PartialEq, Eq)]
 pub struct PendingImage {
     pub path: std::path::PathBuf,
     pub x: u16,
     pub y: u16,
     pub width: u16,
+    /// Visible rows, after clipping to the viewport.
     pub height: u16,
+    /// Full display height, independent of the current scroll position.
+    pub full_height: u16,
+    /// Rows clipped off the top of the full image.
+    pub clip_top: u16,
 }
 
 /// Render markdown preview. Returns pending images that need to be written
 /// to stdout AFTER terminal.draw() completes.
 pub fn render_preview(app: &App, frame: &mut Frame, area: Rect) -> Vec<PendingImage> {
-    let mut pending_images = Vec::new();
+    let pending_images = Vec::new();
 
     let path = get_current_md_path(app);
     let blocks = match path.as_ref().and_then(|path| {
@@ -93,12 +99,21 @@ pub fn render_preview(app: &App, frame: &mut Frame, area: Rect) -> Vec<PendingIm
         }
     }
 
-    // Render segments vertically with scroll
     let scroll = app.ui_state.preview_scroll as u16;
+    render_segments(scroll, frame, area, &segments)
+}
+
+pub(super) fn render_segments(
+    scroll: u16,
+    frame: &mut Frame,
+    area: Rect,
+    segments: &[Segment],
+) -> Vec<PendingImage> {
+    let mut pending_images = Vec::new();
     let mut y_content: u16 = 0;
     let mut y_screen: u16 = 0;
 
-    for segment in &segments {
+    for segment in segments {
         let seg_h = segment.height(area.width);
         let seg_end = y_content + seg_h;
 
@@ -131,18 +146,18 @@ pub fn render_preview(app: &App, frame: &mut Frame, area: Rect) -> Vec<PendingIm
                 let blank_lines: Vec<Line> = (0..visible_h).map(|_| Line::raw("")).collect();
                 frame.render_widget(Paragraph::new(blank_lines), seg_area);
 
-                // Queue image for rendering after ratatui flushes.
-                // Use capped dimensions so small diagrams don't stretch.
-                if clip_top == 0 {
-                    let (img_cols, _) = estimate_image_size(path, seg_area.width);
-                    pending_images.push(PendingImage {
-                        path: path.clone(),
-                        x: seg_area.x,
-                        y: seg_area.y,
-                        width: img_cols,
-                        height: seg_area.height,
-                    });
-                }
+                // Preserve the full image's scale; only its visible slice is
+                // sent to the terminal, including when the top is offscreen.
+                let (img_cols, _) = estimate_image_size(path, seg_area.width);
+                pending_images.push(PendingImage {
+                    path: path.clone(),
+                    x: seg_area.x,
+                    y: seg_area.y,
+                    width: img_cols,
+                    height: seg_area.height,
+                    full_height: seg_h,
+                    clip_top,
+                });
             }
         }
 
@@ -155,17 +170,17 @@ pub fn render_preview(app: &App, frame: &mut Frame, area: Rect) -> Vec<PendingIm
 
 /// Write pending images to stdout using the appropriate terminal protocol.
 /// Call this AFTER terminal.draw() so ratatui's buffer has already been flushed.
-/// `had_images_last_frame`: if true and `images` is empty, clears stale images.
 pub fn flush_images(images: &[PendingImage], protocol: ImageProtocol) {
-    // If we had images last frame but not this frame, force full redraw
-    // to clear the stale image data that ratatui doesn't know about.
     if images.is_empty() {
         return;
     }
 
     let mut stdout = std::io::stdout();
+    // Image placement moves the cursor outside ratatui's knowledge. Restore it
+    // afterward so its next incremental text update starts at the expected cell.
+    let _ = write!(stdout, "\x1b7");
     for img in images {
-        let png_data = match std::fs::read(&img.path) {
+        let png_data = match visible_image_png(img) {
             Ok(data) => data,
             Err(_) => continue,
         };
@@ -179,16 +194,34 @@ pub fn flush_images(images: &[PendingImage], protocol: ImageProtocol) {
             }
         }
     }
+    let _ = write!(stdout, "\x1b8");
     let _ = stdout.flush();
 }
 
-/// Clear any stale inline images by overwriting all cells.
-/// Call when previous frame had images but current frame does not.
-///
-/// `terminal.clear()` alone is insufficient: it resets ratatui's buffer and
-/// queues `\x1b[2J`, but ratatui's diff algorithm skips cells that are empty
-/// in both the old and new buffers. Image pixels in those cells persist.
-/// We explicitly write spaces to every cell to guarantee overwrite.
+/// Crop pixels in proportion to the visible terminal rows, rather than scaling
+/// the entire diagram into a smaller rectangle as it enters/leaves the pane.
+fn visible_image_png(img: &PendingImage) -> anyhow::Result<Vec<u8>> {
+    let png = std::fs::read(&img.path)?;
+    if img.clip_top == 0 && img.height == img.full_height {
+        return Ok(png);
+    }
+
+    let source = image::load_from_memory(&png)?;
+    let source_height = u64::from(source.height());
+    let full_height = u64::from(img.full_height.max(1));
+    let top = (source_height * u64::from(img.clip_top) / full_height)
+        .min(source_height.saturating_sub(1));
+    let bottom = (source_height * (u64::from(img.clip_top) + u64::from(img.height)))
+        .div_ceil(full_height)
+        .clamp(top + 1, source_height);
+    let cropped = source.crop_imm(0, top as u32, source.width(), (bottom - top) as u32);
+    let mut output = std::io::Cursor::new(Vec::new());
+    cropped.write_to(&mut output, image::ImageFormat::Png)?;
+    Ok(output.into_inner())
+}
+
+/// Delete Kitty graphics without touching text. For iTerm2, clear the screen
+/// and reset ratatui's buffer; callers must then redraw the text.
 pub fn clear_stale_images(
     protocol: ImageProtocol,
     terminal: &mut ratatui::Terminal<ratatui::backend::CrosstermBackend<std::io::Stdout>>,
@@ -197,12 +230,13 @@ pub fn clear_stale_images(
 
     // For Kitty: explicitly delete all image placements
     if protocol == ImageProtocol::Kitty {
-        let _ = write!(stdout, "\x1b_Ga=d,d=a;\x1b\\");
+        let _ = write!(stdout, "\x1b_Ga=d,d=A,q=2;\x1b\\");
+        let _ = stdout.flush();
+        return;
     }
 
-    // Write spaces to every cell to overwrite lingering image pixels.
-    // Inline images (iTerm2 OSC 1337, Kitty) bypass ratatui's buffer,
-    // so we must physically overwrite the cells they occupied.
+    // iTerm2 images bypass ratatui's buffer. Overwrite their cells before
+    // resetting the buffer so the next draw repaints the text as well.
     if let Ok(size) = terminal.size() {
         let blank_line = " ".repeat(size.width as usize);
         for row in 0..size.height {
@@ -252,7 +286,7 @@ fn write_kitty_image(stdout: &mut impl Write, png_data: &[u8], img: &PendingImag
         if i == 0 {
             let _ = write!(
                 stdout,
-                "\x1b_Ga=T,f=100,t=d,c={},r={},m={more};{chunk}\x1b\\",
+                "\x1b_Ga=T,f=100,t=d,C=1,q=2,c={},r={},m={more};{chunk}\x1b\\",
                 img.width, img.height
             );
         } else {
@@ -261,7 +295,7 @@ fn write_kitty_image(stdout: &mut impl Write, png_data: &[u8], img: &PendingImag
     }
 }
 
-enum Segment {
+pub enum Segment {
     Text(Vec<Line<'static>>),
     Image { path: std::path::PathBuf },
 }
@@ -292,7 +326,7 @@ impl Segment {
     }
 }
 
-fn build_mermaid_segment(
+pub(super) fn build_mermaid_segment(
     app: &App,
     block: &crate::preview::mermaid::MermaidBlock,
     segments: &mut Vec<Segment>,
@@ -368,7 +402,7 @@ fn estimate_image_size(path: &std::path::Path, pane_width: u16) -> (u16, u16) {
             // Terminal chars are ~2x taller than wide, so divide by 2.
             let aspect = img_h / img_w;
             let rows = (display_cols as f64 * aspect / 2.0).ceil() as u16;
-            (display_cols.max(10), rows.clamp(3, 50))
+            (display_cols.max(10).min(pane_width), rows.clamp(3, 50))
         } else {
             (pane_width.min(60), 10)
         }
@@ -421,4 +455,88 @@ fn get_current_md_path(app: &App) -> Option<String> {
 
 pub fn is_current_file_markdown(app: &App) -> bool {
     get_current_md_path(app).is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui::{backend::TestBackend, Terminal};
+
+    #[test]
+    fn scrolling_crops_diagram_without_changing_its_scale() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("diagram.png");
+        // Each source row has a distinct color so we can verify which part of
+        // the image survives clipping, not just the output dimensions.
+        image::RgbImage::from_fn(80, 160, |_, y| image::Rgb([y as u8, 0, 0]))
+            .save(&path)
+            .unwrap();
+        let segments = vec![
+            Segment::Text(vec![Line::raw("before"); 4]),
+            Segment::Image { path: path.clone() },
+            Segment::Text(vec![Line::raw("after")]),
+        ];
+        let mut terminal = Terminal::new(TestBackend::new(40, 6)).unwrap();
+        // (scroll, screen y, visible rows, clipped rows, first pixel row)
+        for (scroll, y, height, clip_top, first_pixel) in
+            [(0, 4, 2, 0, 0), (4, 0, 6, 0, 0), (9, 0, 5, 5, 80)]
+        {
+            let mut images = Vec::new();
+            terminal
+                .draw(|f| images = render_segments(scroll, f, f.area(), &segments))
+                .unwrap();
+            assert_eq!(images.len(), 1);
+            let img = &images[0];
+            assert_eq!((img.y, img.width, img.height), (y, 10, height));
+            assert_eq!((img.full_height, img.clip_top), (10, clip_top));
+
+            let cropped = image::load_from_memory(&visible_image_png(img).unwrap())
+                .unwrap()
+                .to_rgb8();
+            // Always 16 source pixels per display row, even at either edge.
+            assert_eq!(cropped.dimensions(), (80, u32::from(height) * 16));
+            assert_eq!(cropped.get_pixel(0, 0).0[0], first_pixel);
+            if scroll == 9 {
+                assert_eq!(terminal.backend().buffer()[(0, 5)].symbol(), "a");
+            }
+        }
+        terminal
+            .draw(|f| assert!(render_segments(14, f, f.area(), &segments).is_empty()))
+            .unwrap();
+        assert_eq!(terminal.backend().buffer()[(0, 0)].symbol(), "a");
+        assert!(estimate_image_size(&path, 5).0 <= 5);
+    }
+
+    #[test]
+    fn kitty_transfer_is_quiet_and_does_not_move_cursor() {
+        let img = PendingImage {
+            path: "unused.png".into(),
+            x: 3,
+            y: 4,
+            width: 10,
+            height: 5,
+            full_height: 5,
+            clip_top: 0,
+        };
+        let mut output = Vec::new();
+        // Exercise multiple chunks: terminal replies must remain suppressed
+        // throughout the transfer, and the payload must survive chunking.
+        let data = vec![42; 6000];
+        write_kitty_image(&mut output, &data, &img);
+        let output = String::from_utf8(output).unwrap();
+        assert!(output.starts_with("\x1b[5;4H\x1b_Ga=T,f=100,t=d,C=1,q=2,c=10,r=5,m=1;"));
+        assert!(output.contains("\x1b_Gm=0;"));
+        let payload: String = output
+            .split("\x1b_G")
+            .skip(1)
+            .map(|chunk| chunk.split_once(';').unwrap().1.trim_end_matches("\x1b\\"))
+            .collect();
+        use base64::Engine;
+        assert_eq!(
+            base64::engine::general_purpose::STANDARD
+                .decode(payload)
+                .unwrap(),
+            data
+        );
+    }
 }

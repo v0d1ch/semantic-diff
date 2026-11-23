@@ -1,14 +1,16 @@
 use crate::app::App;
 use crate::preview::markdown::{parse_markdown, PreviewBlock};
+use crate::preview::mermaid::ImageSupport;
 use crate::review::{ReviewSection, ReviewSource, SectionState};
+use crate::ui::preview_view::{build_mermaid_segment, render_segments, PendingImage, Segment};
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Paragraph, Wrap};
 use ratatui::Frame;
 
 /// Render the review pane: banner + review sections + HR + diff below.
-pub fn render_review_with_diff(app: &App, frame: &mut Frame, area: Rect) {
+pub fn render_review_with_diff(app: &App, frame: &mut Frame, area: Rect) -> Vec<PendingImage> {
+    let mut segments: Vec<Segment> = Vec::new();
     let mut lines: Vec<Line> = Vec::new();
 
     // 1. Review source banner
@@ -42,7 +44,15 @@ pub fn render_review_with_diff(app: &App, frame: &mut Frame, area: Rect) {
             // 3. Render each section in order
             for section in ReviewSection::all() {
                 if let Some(state) = review.sections.get(&section) {
-                    render_section(section, state, &mut lines, &app.theme, area.width);
+                    render_section(
+                        section,
+                        state,
+                        &mut lines,
+                        &app.theme,
+                        area.width,
+                        app,
+                        &mut segments,
+                    );
                 }
             }
         } else {
@@ -65,10 +75,9 @@ pub fn render_review_with_diff(app: &App, frame: &mut Frame, area: Rect) {
 
     // Apply scroll
     let scroll = app.review_scroll as u16;
-    let paragraph = Paragraph::new(lines)
-        .scroll((scroll, 0))
-        .wrap(Wrap { trim: false });
-    frame.render_widget(paragraph, area);
+    segments.push(Segment::Text(lines));
+
+    render_segments(scroll, frame, area, &segments)
 }
 
 fn render_banner(source: &ReviewSource, lines: &mut Vec<Line>, theme: &crate::theme::Theme) {
@@ -108,9 +117,11 @@ fn render_banner(source: &ReviewSource, lines: &mut Vec<Line>, theme: &crate::th
 fn render_section(
     section: ReviewSection,
     state: &SectionState,
-    lines: &mut Vec<Line>,
+    lines: &mut Vec<Line<'static>>,
     theme: &crate::theme::Theme,
     width: u16,
+    app: &App,
+    segments: &mut Vec<Segment>,
 ) {
     match state {
         SectionState::Loading => {
@@ -142,21 +153,30 @@ fn render_section(
                         }
                     }
                     PreviewBlock::Mermaid(mermaid_block) => {
-                        // Render mermaid as styled source in review pane
-                        lines.push(Line::from(Span::styled(
-                            " ```mermaid".to_string(),
-                            Style::default().fg(theme.help_dismiss_fg),
-                        )));
-                        for src_line in mermaid_block.source.lines() {
+                        if matches!(app.image_support, ImageSupport::Supported(_)) {
+                            // Move preceding text into the output before the diagram.
+                            if !lines.is_empty() {
+                                segments.push(Segment::Text(std::mem::take(lines)));
+                            }
+
+                            build_mermaid_segment(app, &mermaid_block, segments);
+                        } else {
+                            // Render mermaid as styled source in review pane
                             lines.push(Line::from(Span::styled(
-                                format!(" {src_line}"),
-                                Style::default().fg(theme.md_code_block_fg),
+                                " ```mermaid".to_string(),
+                                Style::default().fg(theme.help_dismiss_fg),
+                            )));
+                            for src_line in mermaid_block.source.lines() {
+                                lines.push(Line::from(Span::styled(
+                                    format!(" {src_line}"),
+                                    Style::default().fg(theme.md_code_block_fg),
+                                )));
+                            }
+                            lines.push(Line::from(Span::styled(
+                                " ```".to_string(),
+                                Style::default().fg(theme.help_dismiss_fg),
                             )));
                         }
-                        lines.push(Line::from(Span::styled(
-                            " ```".to_string(),
-                            Style::default().fg(theme.help_dismiss_fg),
-                        )));
                     }
                 }
             }
