@@ -30,8 +30,7 @@ List of features I plan to add to semantic-diff in no particular order
 - [ ] Post comment using gh tool directly from the cli
 
 
-[![Crates.io](https://img.shields.io/crates/v/semantic-diff)](https://crates.io/crates/semantic-diff)
-[![Homebrew](https://img.shields.io/crates/v/semantic-diff?label=homebrew)](https://github.com/alankyshum/homebrew-tap)
+[![CI](https://github.com/v0d1ch/semantic-diff/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/v0d1ch/semantic-diff/actions/workflows/ci.yml)
 
 A terminal diff viewer with AI-powered semantic grouping. Built with Rust and [ratatui](https://ratatui.rs).
 
