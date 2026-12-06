@@ -14,6 +14,7 @@ use tui_tree_widget::{Tree, TreeItem};
 /// Files include an optional group index to disambiguate the same file in multiple groups.
 #[derive(Debug, Clone, Hash, Eq, PartialEq)]
 pub enum TreeNodeId {
+    AllChanges,
     Group(usize),
     File(Option<usize>, String), // (group_index, path)
     Directory(Option<usize>, String),
@@ -22,6 +23,7 @@ pub enum TreeNodeId {
 impl std::fmt::Display for TreeNodeId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            TreeNodeId::AllChanges => write!(f, "all-changes"),
             TreeNodeId::Group(i) => write!(f, "group-{i}"),
             TreeNodeId::File(Some(gi), path) => write!(f, "file-{gi}-{path}"),
             TreeNodeId::File(None, path) => write!(f, "file-{path}"),
@@ -510,6 +512,8 @@ fn build_grouped_tree<'a>(
             items.push(item);
         }
     }
+
+    items.push(TreeItem::new_leaf(TreeNodeId::AllChanges, "All changes"));
 
     items
 }

@@ -809,6 +809,18 @@ impl App {
     /// Update the diff view filter based on the currently selected tree node.
     fn apply_tree_selection(&mut self, selected: &[TreeNodeId]) -> Option<Command> {
         match selected.last() {
+            Some(TreeNodeId::AllChanges) => {
+                self.tree_filter = None;
+                self.active_filter = None;
+                self.active_review_group = None;
+                self.preview_mode = false;
+
+                self.ui_state.selected_index = 0;
+                self.ui_state.scroll_offset = 0;
+                self.review_scroll = 0;
+
+                None
+            }
             Some(TreeNodeId::Directory(group_idx, path)) => {
                 self.select_tree_directory(path, *group_idx);
                 None
@@ -2372,7 +2384,9 @@ mod view_cache_tests {
         let themed = build_tree_items(&app, 25);
         assert!(!Rc::ptr_eq(&narrow, &themed));
         app.apply_new_diff_data(crate::diff::parse(""));
-        assert!(build_tree_items(&app, 25).is_empty());
+        let items = build_tree_items(&app, 25);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].identifier(), &TreeNodeId::AllChanges);
     }
 
     #[test]

@@ -20,7 +20,7 @@ List of features I plan to add to semantic-diff in no particular order
 - [ ] Fix cached display (it shows up in unrelevant branch)
 - [ ] Add a fullscreen diagram viewer with zoom, scrolling, and Mermaid source copying
 - [ ] Add mouse support
-- [ ] Add "all changes" menu item at the bottom of AI review
+- [x] Add "all changes" menu item at the bottom of AI review
 - [ ] Performance, architecture and compilation advancements
 - [ ] Support larger diffs: configurable timeouts, richer hunk context, and better reporting of omitted content or incomplete grouping
 - [x] Display spinner while AI is reviewing the code
