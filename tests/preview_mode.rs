@@ -72,7 +72,8 @@ diff --git a/src/lib.rs b/src/lib.rs
 
 fn make_app(raw_diff: &str) -> App {
     let data = diff::parse(raw_diff);
-    let config = Config::default_config();
+    let mut config = Config::default_config();
+    config.theme_mode = semantic_diff::theme::ThemeMode::Dark;
     App::new(data, &config, vec![])
 }
 

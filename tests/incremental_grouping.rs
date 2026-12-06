@@ -21,6 +21,7 @@ use semantic_diff::grouper::{
     merge_groups, normalize_hunk_indices, remove_files_from_groups, GroupedChange, GroupingStatus,
     SemanticGroup,
 };
+use semantic_diff::theme::ThemeMode;
 
 /// Mutex to serialize tests that manipulate the PATH environment variable.
 static PATH_MUTEX: Mutex<()> = Mutex::new(());
@@ -738,7 +739,8 @@ fn test_grouping_complete_sets_incremental_state() {
     std::env::set_var("PATH", "/nonexistent_test_dir");
 
     let diff_data = diff::parse(DIFF_V1);
-    let config = Config::default_config();
+    let mut config = Config::default_config();
+    config.theme_mode = ThemeMode::Dark;
     let mut app = App::new(diff_data, &config, vec![]);
 
     std::env::set_var("PATH", &original_path);
@@ -778,7 +780,8 @@ fn test_incremental_complete_merges() {
     std::env::set_var("PATH", "/nonexistent_test_dir");
 
     let diff_data = diff::parse(DIFF_V2);
-    let config = Config::default_config();
+    let mut config = Config::default_config();
+    config.theme_mode = ThemeMode::Dark;
     let mut app = App::new(diff_data, &config, vec![]);
 
     std::env::set_var("PATH", &original_path);
@@ -843,7 +846,8 @@ fn test_incremental_complete_normalizes_hunks() {
     std::env::set_var("PATH", "/nonexistent_test_dir");
 
     let diff_data = diff::parse(DIFF_V1);
-    let config = Config::default_config();
+    let mut config = Config::default_config();
+    config.theme_mode = ThemeMode::Dark;
     let mut app = App::new(diff_data, &config, vec![]);
 
     std::env::set_var("PATH", &original_path);

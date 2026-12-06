@@ -17,6 +17,7 @@ use app::{App, Command, Message};
 use clap::Parser;
 use crossterm::SynchronizedUpdate;
 use review::ReviewSource;
+use std::io::IsTerminal;
 use tokio::sync::mpsc;
 
 /// Spawn review tasks for a SpawnReviewBatch command.
@@ -138,6 +139,12 @@ async fn main() -> Result<()> {
         eprintln!("No changes detected");
         return Ok(());
     }
+
+    anyhow::ensure!(
+        std::io::stdin().is_terminal() && std::io::stdout().is_terminal(),
+        "Interactive diff viewing requires a terminal"
+    );
+
     tracing::info!(
         files = diff_data.files.len(),
         binary = diff_data.binary_files.len(),
@@ -214,7 +221,14 @@ async fn main() -> Result<()> {
             Ok(())
         })??;
 
-        if let Some(msg) = rx.recv().await {
+        let next_message = loop {
+            match rx.recv().await {
+                Some(Message::Tick) if !app.review_is_loading() => continue,
+                message => break message,
+            }
+        };
+
+        if let Some(msg) = next_message {
             if let Some(cmd) = app.update(msg) {
                 match cmd {
                     Command::CopyReview(markdown) => {

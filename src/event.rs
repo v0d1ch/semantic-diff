@@ -11,6 +11,7 @@ pub async fn event_loop(tx: mpsc::Sender<Message>) {
     let mut reader = EventStream::new();
     let mut sigusr1 =
         signal(SignalKind::user_defined1()).expect("failed to register SIGUSR1 handler");
+    let mut ticker = tokio::time::interval(std::time::Duration::from_millis(100));
 
     loop {
         tokio::select! {
@@ -27,8 +28,15 @@ pub async fn event_loop(tx: mpsc::Sender<Message>) {
                     _ => {}
                 }
             }
+
             _ = sigusr1.recv() => {
                 let _ = tx.send(Message::RefreshSignal).await;
+            }
+
+            _ = ticker.tick() => {
+                if tx.send(Message::Tick).await.is_err() {
+                    break;
+                }
             }
         }
     }

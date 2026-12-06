@@ -11,6 +11,7 @@ use semantic_diff::app::{App, Message};
 use semantic_diff::config::Config;
 use semantic_diff::diff;
 use semantic_diff::grouper::{GroupedChange, GroupingResponse, GroupingStatus, SemanticGroup};
+use semantic_diff::theme::ThemeMode;
 
 /// Mutex to serialize tests that manipulate the PATH environment variable.
 /// Env var mutation is process-wide and not thread-safe.
@@ -98,7 +99,8 @@ fn test_app_grouping_complete_updates_state() {
     // Use empty PATH to avoid detecting real LLM backends in test
     let original_path = std::env::var("PATH").unwrap_or_default();
     std::env::set_var("PATH", "/nonexistent_test_dir");
-    let config = Config::default_config();
+    let mut config = Config::default_config();
+    config.theme_mode = ThemeMode::Dark;
     let mut app = App::new(diff_data, &config, vec![]);
     std::env::set_var("PATH", &original_path);
 
@@ -199,7 +201,8 @@ fn test_app_no_backend_stays_idle() {
     let original_path = std::env::var("PATH").unwrap_or_default();
     std::env::set_var("PATH", "/nonexistent_test_dir");
 
-    let config = Config::default_config();
+    let mut config = Config::default_config();
+    config.theme_mode = ThemeMode::Dark;
     let app = App::new(diff_data, &config, vec![]);
 
     std::env::set_var("PATH", &original_path);
@@ -252,7 +255,8 @@ fn test_grouping_failed_sets_error_status() {
     let diff_data = diff::parse(SAMPLE_DIFF);
     let original_path = std::env::var("PATH").unwrap_or_default();
     std::env::set_var("PATH", "/nonexistent_test_dir");
-    let config = Config::default_config();
+    let mut config = Config::default_config();
+    config.theme_mode = ThemeMode::Dark;
     let mut app = App::new(diff_data, &config, vec![]);
     std::env::set_var("PATH", &original_path);
 
@@ -288,7 +292,8 @@ fn test_git_diff_args_stored_in_app() {
     let diff_data = diff::parse(SAMPLE_DIFF);
     let original_path = std::env::var("PATH").unwrap_or_default();
     std::env::set_var("PATH", "/nonexistent_test_dir");
-    let config = Config::default_config();
+    let mut config = Config::default_config();
+    config.theme_mode = ThemeMode::Dark;
 
     let args = vec!["diff".to_string(), "-M".to_string(), "HEAD".to_string()];
     let app = App::new(diff_data, &config, args.clone());
@@ -304,7 +309,8 @@ fn test_debounced_refresh_carries_git_args() {
     let diff_data = diff::parse(SAMPLE_DIFF);
     let original_path = std::env::var("PATH").unwrap_or_default();
     std::env::set_var("PATH", "/nonexistent_test_dir");
-    let config = Config::default_config();
+    let mut config = Config::default_config();
+    config.theme_mode = ThemeMode::Dark;
 
     let args = vec![
         "diff".to_string(),
@@ -342,7 +348,8 @@ fn test_different_args_produce_different_commands() {
     let _lock = PATH_MUTEX.lock().unwrap();
     let original_path = std::env::var("PATH").unwrap_or_default();
     std::env::set_var("PATH", "/nonexistent_test_dir");
-    let config = Config::default_config();
+    let mut config = Config::default_config();
+    config.theme_mode = ThemeMode::Dark;
 
     let test_cases: Vec<Vec<String>> = vec![
         vec!["diff".into(), "-M".into()],
@@ -387,7 +394,8 @@ fn test_empty_git_args() {
     let diff_data = diff::parse(SAMPLE_DIFF);
     let original_path = std::env::var("PATH").unwrap_or_default();
     std::env::set_var("PATH", "/nonexistent_test_dir");
-    let config = Config::default_config();
+    let mut config = Config::default_config();
+    config.theme_mode = ThemeMode::Dark;
     let mut app = App::new(diff_data, &config, vec![]);
     std::env::set_var("PATH", &original_path);
 
@@ -413,7 +421,8 @@ fn test_rapid_debounced_refresh_stress() {
     let diff_data = diff::parse(SAMPLE_DIFF);
     let original_path = std::env::var("PATH").unwrap_or_default();
     std::env::set_var("PATH", "/nonexistent_test_dir");
-    let config = Config::default_config();
+    let mut config = Config::default_config();
+    config.theme_mode = ThemeMode::Dark;
 
     let args = vec![
         "diff".to_string(),
@@ -450,7 +459,8 @@ fn test_git_args_survive_grouping_complete() {
     let diff_data = diff::parse(SAMPLE_DIFF);
     let original_path = std::env::var("PATH").unwrap_or_default();
     std::env::set_var("PATH", "/nonexistent_test_dir");
-    let config = Config::default_config();
+    let mut config = Config::default_config();
+    config.theme_mode = ThemeMode::Dark;
 
     let args = vec![
         "diff".to_string(),
@@ -497,7 +507,8 @@ fn test_git_args_survive_grouping_failed() {
     let diff_data = diff::parse(SAMPLE_DIFF);
     let original_path = std::env::var("PATH").unwrap_or_default();
     std::env::set_var("PATH", "/nonexistent_test_dir");
-    let config = Config::default_config();
+    let mut config = Config::default_config();
+    config.theme_mode = ThemeMode::Dark;
 
     let args = vec!["diff".to_string(), "-M".to_string(), "--cached".to_string()];
     let mut app = App::new(diff_data, &config, args.clone());
@@ -522,7 +533,8 @@ fn test_large_git_args_vector() {
     let diff_data = diff::parse(SAMPLE_DIFF);
     let original_path = std::env::var("PATH").unwrap_or_default();
     std::env::set_var("PATH", "/nonexistent_test_dir");
-    let config = Config::default_config();
+    let mut config = Config::default_config();
+    config.theme_mode = ThemeMode::Dark;
 
     // Build a large args vector: diff -M HEAD -- 500 paths
     let mut args = vec![

@@ -5,6 +5,7 @@
 use semantic_diff::app::App;
 use semantic_diff::config::Config;
 use semantic_diff::diff::{self, LineType, SegmentTag};
+use semantic_diff::theme::ThemeMode;
 
 /// A realistic two-file unified diff with added, removed, and context lines.
 const SAMPLE_DIFF: &str = "\
@@ -113,7 +114,8 @@ fn parse_known_diff_structure() {
 #[test]
 fn render_diff_in_test_backend() {
     let data = diff::parse(SAMPLE_DIFF);
-    let config = Config::default_config();
+    let mut config = Config::default_config();
+    config.theme_mode = ThemeMode::Dark;
     let app = App::new(data, &config, vec![]);
 
     // Create a terminal with TestBackend

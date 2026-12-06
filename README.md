@@ -17,12 +17,13 @@ List of features I plan to add to semantic-diff in no particular order
 - [x] Do not load AI review on start
 - [x] Add support for the local review.md
 - [x] Add cli option for review file path
+- [ ] Fix cached display (it shows up in unrelevant branch)
 - [ ] Add a fullscreen diagram viewer with zoom, scrolling, and Mermaid source copying
 - [ ] Add mouse support
 - [ ] Add "all changes" menu item at the bottom of AI review
 - [ ] Performance, architecture and compilation advancements
 - [ ] Support larger diffs: configurable timeouts, richer hunk context, and better reporting of omitted content or incomplete grouping
-- [ ] Display spinner while AI is reviewing the code
+- [x] Display spinner while AI is reviewing the code
 - [ ] Introduce questions about AI review
 - [x] Introduce Mermaid support for AI results
 - [ ] Browse the local file in system editor

@@ -34,6 +34,8 @@ pub enum FocusedPanel {
     DiffView,
 }
 
+pub const SPINNER_FRAMES: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+
 /// Messages processed by the TEA update loop.
 #[derive(Debug)]
 pub enum Message {
@@ -61,6 +63,7 @@ pub enum Message {
         request_id: u64,
         result: Result<DiffData, String>,
     },
+    Tick,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -132,6 +135,7 @@ pub struct UiState {
     /// Scroll offset for preview mode (line-based, not item-based).
     pub preview_scroll: usize,
     pub full_file_context: bool,
+    pub spinner_frame: usize,
 }
 
 /// An item in the flattened visible list.
@@ -294,6 +298,7 @@ impl App {
                 diff_view_width: Cell::new(80),
                 preview_scroll: 0,
                 full_file_context: false,
+                spinner_frame: 0,
             },
             highlight_cache,
             should_quit: false,
@@ -341,6 +346,21 @@ impl App {
         *self.search_cache.borrow_mut() = None;
         *self.tree_cache.borrow_mut() = Default::default();
         *self.preview_cache.borrow_mut() = Default::default();
+    }
+
+    pub fn review_is_loading(&self) -> bool {
+        let Some(hash) = self.active_review_group else {
+            return false;
+        };
+
+        let Some(review) = self.review_cache.get(&hash) else {
+            return false;
+        };
+
+        review
+            .sections
+            .values()
+            .any(|state| matches!(state, SectionState::Loading))
     }
 
     /// TEA update: dispatch message to handler, return optional command.
@@ -519,6 +539,12 @@ impl App {
                     }
                 }
 
+                None
+            }
+
+            Message::Tick => {
+                self.ui_state.spinner_frame =
+                    (self.ui_state.spinner_frame + 1) % SPINNER_FRAMES.len();
                 None
             }
         }
@@ -2347,5 +2373,31 @@ mod view_cache_tests {
         assert!(!Rc::ptr_eq(&narrow, &themed));
         app.apply_new_diff_data(crate::diff::parse(""));
         assert!(build_tree_items(&app, 25).is_empty());
+    }
+
+    #[test]
+    fn spinner_is_needed_only_for_the_selected_loading_review() {
+        let mut app = app();
+
+        app.review_cache.insert(GroupReview {
+            content_hash: 42,
+            source: ReviewSource::Missing,
+            sections: HashMap::from([(ReviewSection::Why, SectionState::Loading)]),
+        });
+
+        // A background review alone should not trigger animation.
+        assert!(!app.review_is_loading());
+
+        // Selecting that review should enable animation.
+        app.active_review_group = Some(42);
+        assert!(app.review_is_loading());
+
+        // Finishing its last loading section should stop animation.
+        app.review_cache.get_mut(&42).unwrap().sections.insert(
+            ReviewSection::Why,
+            SectionState::Ready("Explanation".into()),
+        );
+
+        assert!(!app.review_is_loading());
     }
 }

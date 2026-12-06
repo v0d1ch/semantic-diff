@@ -1,4 +1,4 @@
-use crate::app::App;
+use crate::app::{App, SPINNER_FRAMES};
 use crate::preview::markdown::{parse_markdown, PreviewBlock};
 use crate::preview::mermaid::ImageSupport;
 use crate::review::{ReviewSection, ReviewSource, SectionState};
@@ -125,8 +125,9 @@ fn render_section(
 ) {
     match state {
         SectionState::Loading => {
+            let spinner = SPINNER_FRAMES[app.ui_state.spinner_frame];
             lines.push(Line::from(Span::styled(
-                format!("  {} Loading {}...", "⠋", section.label()),
+                format!("  {} Loading {}...", spinner, section.label()),
                 Style::default().fg(Color::Yellow),
             )));
             lines.push(Line::raw(""));
